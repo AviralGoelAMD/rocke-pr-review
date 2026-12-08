@@ -39,7 +39,7 @@ failed review, not a clean one.**
 
 ## Process
 
-1. **Load** `checklist.md`; record the per-section item counts.
+1. **Load** `checklist.md`; record the per-section item counts. Note the local ISA manuals in `isa/` next to this `SKILL.md` (`isa/cdna4-isa.txt` for `gfx950`, `isa/cdna3-isa.txt` for `gfx942`; run `isa/fetch_isa.sh` if absent) so reviewers verify hardware semantics directly from the manual.
 2. **Get the diff**: `gh pr diff <N> --repo ROCm/rocm-libraries`, or for local work
    `git diff <base>...HEAD`. Read the full files each hunk touches, not only the patch, and
    the C++ twin of any changed selector, spec, lowering or dispatch code (C++ is live).
@@ -60,11 +60,7 @@ failed review, not a clean one.**
    - Give each reviewer: its section's items verbatim, the diff, the touched files, the
      grading context, and the §H or §J instructions below if it owns that section. Each
      returns its full table with `graded X/Y`; nothing summarized away.
-5. **§H (paged / indirection diffs): trace, don't scan.** Before grading, produce one row per
-   device-side mask or bound: `(source of its extent)` vs `(compile-time range the kernel
-   visits)`, and whether they agree. Then list every launch input that feeds a device bound
-   or mask (`block_tables`, `kv_lens`, strides, counts) and confirm each has a host validation
-   AND a negative test. A check found on one input means: check its siblings.
+5. **§H (paged / indirection / ISA-addressing diffs): trace and verify the ISA.** Before grading, produce one row per device-side mask or bound: `(source of its extent)` vs `(the compile-time range the kernel visits)`, and whether they agree. List every launch input that feeds a device bound or mask (`block_tables`, `kv_lens`, strides, counts) and confirm each has a host validation AND a negative test; a check on one input means checking its siblings. For any diff moving offsets between `voffset`, `soffset`, and buffer descriptors (SRD base / `NumRecords`), rebasing pointers (`global_ptr_offset`), or relying on OOB zero-fill / partial-write / instruction semantics, look up and cite the exact section in `isa/cdna4-isa.txt` / `isa/cdna3-isa.txt` (e.g. §9.1.5.1: raw MUBUF range check `InstOffset + vgpr_offset >= NumRecords` excludes `sgpr_offset`, and rebasing pointers that can step past an allocation on prefetch requires non-`inbounds` `global_ptr_offset`).
 6. **§J (any Markdown in the diff).** On a docs-only diff, sections A–I legitimately grade
    N/A, so a green report proves nothing; §J is the review. Before grading, produce:
    (a) a **shape table** — one row per equation: operands with shapes, inner dims agree?,
@@ -94,6 +90,8 @@ failed review, not a clean one.**
   the other arch's helper, and every sibling deciding the same invariant.
 - **Verify first-hand**: trace `file:line` and confirm control flow; never relay a
   reviewer's or tool's claim unchecked.
+- **ISA semantics from the manual, never memory** (§H★): any diff touching `voffset`/`soffset`/SRD addressing, pointer rebasing (`global_ptr_offset`), or OOB/partial-write/instruction semantics MUST cite the verified section in `isa/cdna3-isa.txt` or `isa/cdna4-isa.txt` (e.g. §9.1.5.1).
+- **Tuning-space addressing / rewrite knobs need poisoned-tail + bit-equality GPU proof** (§G★): any exact-rewrite or addressing knob added to tuning axes requires on-silicon GPU bit-equality (`flag-on == flag-off`) AND a NaN-poisoned-tail regression (NaN memory immediately after K/V on ragged last-batch and `varlen` tails) before admission.
 
 ## Review-response diffs get the same gate
 
@@ -115,6 +113,8 @@ same case: gate it before it opens, however small, test-only or comment-only it 
 | Trusting green CI for C++ | Review C++ by hand / run `check_byte_identity.py` |
 | "It's docs-only, nothing to break" | §J with its shape, symbol and novelty tables |
 | Reading a doc's equations for plausibility | Type-check them: inner dims, declared vs result shape |
+| Assuming HW OOB / offset / instruction semantics from memory | Look up and cite the exact section in `isa/cdna3-isa.txt` or `isa/cdna4-isa.txt` |
+| Admitting a tuning-space addressing/rewrite knob on zero-filled tolerance runs | Require on-silicon bit-equality AND NaN-poisoned-tail (ragged last-batch + `varlen`) GPU proof |
 
 ## Red flags — you are skimming, stop
 
@@ -127,3 +127,5 @@ same case: gate it before it opens, however small, test-only or comment-only it 
 - The diff is a review-response push and you graded only the original diff.
 - A new guard or detector graded PASS without anyone constructing the condition it claims
   to catch.
+- An offset/SRD/pointer-rebase or instruction-semantics diff graded PASS without citing the verified ISA manual section.
+- An exact-rewrite or addressing knob admitted to tuning axes without on-silicon bit-equality AND NaN-poisoned-tail GPU proof.
