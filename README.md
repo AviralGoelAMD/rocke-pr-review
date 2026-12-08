@@ -29,6 +29,16 @@ do not also link `cursor`, or Cursor lists the skill twice.
 The installer never overwrites. If a `rocke-pr-review` folder or a different link is already
 there, it says so and skips it; move it aside and re-run.
 
+## ISA reference cache
+
+Review agents check hardware semantics against local plain-text extracts of the official AMD CDNA3 (`gfx942`) and CDNA4 (`gfx950`) ISA Reference Guides. Populate the gitignored cache once after cloning:
+
+```bash
+./skills/rocke-pr-review/isa/fetch_isa.sh
+```
+
+See [`skills/rocke-pr-review/isa/README.md`](skills/rocke-pr-review/isa/README.md) for the official AMD URLs and key sections.
+
 ## Run
 
 In your agent, ask for example:

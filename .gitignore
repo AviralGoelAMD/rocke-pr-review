@@ -1,0 +1,4 @@
+# Cached official AMD ISA manuals (fetched locally via skills/rocke-pr-review/isa/fetch_isa.sh;
+# not redistributed in git per AMD Specification Agreement).
+skills/rocke-pr-review/isa/*.pdf
+skills/rocke-pr-review/isa/*.txt
