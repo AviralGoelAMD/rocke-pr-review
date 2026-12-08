@@ -60,7 +60,7 @@ failed review, not a clean one.**
    - Give each reviewer: its section's items verbatim, the diff, the touched files, the
      grading context, and the §H or §J instructions below if it owns that section. Each
      returns its full table with `graded X/Y`; nothing summarized away.
-5. **§H (paged / indirection / ISA-addressing diffs): trace and verify the ISA.** Before grading, produce one row per device-side mask or bound: `(source of its extent)` vs `(the compile-time range the kernel visits)`, and whether they agree. List every launch input that feeds a device bound or mask (`block_tables`, `kv_lens`, strides, counts) and confirm each has a host validation AND a negative test; a check on one input means checking its siblings. For any diff moving offsets between `voffset`, `soffset`, and buffer descriptors (SRD base / `NumRecords`), rebasing pointers (`global_ptr_offset`), or relying on OOB zero-fill / partial-write / instruction semantics, look up and cite the exact section in `isa/cdna4-isa.txt` / `isa/cdna3-isa.txt` (e.g. §9.1.5.1: raw MUBUF range check `InstOffset + vgpr_offset >= NumRecords` excludes `sgpr_offset`, and rebasing pointers that can step past an allocation on prefetch requires non-`inbounds` `global_ptr_offset`).
+5. **§H (paged / indirection / ISA-addressing diffs): trace and verify the ISA.** Before grading, produce one row per device-side mask or bound: `(source of its extent)` vs `(the compile-time range the kernel actually visits)`, and whether they agree. List every launch input that feeds a device bound or mask (`block_tables`, `kv_lens`, strides, counts) and confirm each has a host validation AND a negative test; a check on one input means checking its siblings. Mechanically grep every `zext(..., I64)` wrapping `mul`/`add` in new or touched code — widen operands to `I64` before the multiply/add and require a CPU IR width regression test so narrative review cannot miss i32 overflow before widening. For any diff moving offsets between `voffset`, `soffset`, and buffer descriptors (SRD base / `NumRecords`), rebasing pointers (`global_ptr_offset`), or relying on OOB zero-fill / partial-write / instruction semantics, look up and cite the exact section in `isa/cdna4-isa.txt` / `isa/cdna3-isa.txt` (e.g. §9.1.5.1: raw MUBUF range check `InstOffset + vgpr_offset >= NumRecords` excludes `sgpr_offset`, and rebasing pointers that can step past an allocation on prefetch requires non-`inbounds` `global_ptr_offset`).
 6. **§J (any Markdown in the diff).** On a docs-only diff, sections A–I legitimately grade
    N/A, so a green report proves nothing; §J is the review. Before grading, produce:
    (a) a **shape table** — one row per equation: operands with shapes, inner dims agree?,
@@ -86,12 +86,14 @@ failed review, not a clean one.**
   (ratios, % changes) only in the PR description or a qualifying benchmark/result doc, with
   every arm numerically gated on silicon and the scope stated; code comments and commit
   messages stay qualitative.
-- **A bug is a CLASS** (§C★): a fix at one site is incomplete until you grep the C++ twin,
-  the other arch's helper, and every sibling deciding the same invariant.
+- **A bug (or widened struct) is a CLASS** (§B★/§C★): a fix at one site is incomplete until you grep the C++ twin, the other arch's helper, and every sibling deciding the same invariant. Enforce arch-specific knob refusals inside the spec/builder AND its companion `*_unsupported_reason` preflight helper (not only in dispatch), and mechanically grep every C/C++ consumer of a widened shared struct across `platform/cpp` and `library/cpp` in ALL arch glue files (`gfx942` as well as `gfx950`).
 - **Verify first-hand**: trace `file:line` and confirm control flow; never relay a
   reviewer's or tool's claim unchecked.
 - **ISA semantics from the manual, never memory** (§H★): any diff touching `voffset`/`soffset`/SRD addressing, pointer rebasing (`global_ptr_offset`), or OOB/partial-write/instruction semantics MUST cite the verified section in `isa/cdna3-isa.txt` or `isa/cdna4-isa.txt` (e.g. §9.1.5.1).
 - **Tuning-space addressing / rewrite knobs need poisoned-tail + bit-equality GPU proof** (§G★): any exact-rewrite or addressing knob added to tuning axes requires on-silicon GPU bit-equality (`flag-on == flag-off`) AND a NaN-poisoned-tail regression (NaN memory immediately after K/V on ragged last-batch and `varlen` tails) before admission.
+- **Default-off cache-identity stability** (§D★): NEVER re-pin stored `spec_hash`/`config_key`/`tuning_id` tests (`_PRE_LSE_PIN` etc.) for a default-off knob — omit the field from defaults and `cache_key().items()` when `False`.
+- **hipDNN generator gate** (§G★): any diff touching `library/dispatch/attention/axes.py` (production stacks) or `library/dispatch/grouped_convolution_instances/*` MUST run and pass `hipdnn_ingestor_generator_pytest`.
+- **Mechanical §H widening check** (§H★): mechanically grep every `zext(..., I64)` wrapping `mul`/`add` in new/touched code and require a CPU IR width regression test; do not rely on narrative review alone.
 
 ## Review-response diffs get the same gate
 
@@ -115,6 +117,10 @@ same case: gate it before it opens, however small, test-only or comment-only it 
 | Reading a doc's equations for plausibility | Type-check them: inner dims, declared vs result shape |
 | Assuming HW OOB / offset / instruction semantics from memory | Look up and cite the exact section in `isa/cdna3-isa.txt` or `isa/cdna4-isa.txt` |
 | Admitting a tuning-space addressing/rewrite knob on zero-filled tolerance runs | Require on-silicon bit-equality AND NaN-poisoned-tail (ragged last-batch + `varlen`) GPU proof |
+| Re-pinning stored `spec_hash`/`config_key`/`tuning_id` tests for a default-off knob | Omit the field from defaults and `cache_key().items()` when `False` |
+| Skipping `hipdnn_ingestor_generator_pytest` on `axes.py` or `grouped_convolution_instances/*` edits | Run `hipdnn_ingestor_generator_pytest` whenever touching either path |
+| Checking i32→i64 index overflow by narrative review alone | Mechanically grep every `zext(..., I64)` wrapping `mul`/`add` and require a CPU IR width regression test |
+| Checking arch knob refusals only in dispatch, or only in the target arch's glue file | Enforce in spec/builder AND `*_unsupported_reason` preflight, and grep all C/C++ consumers of widened structs across every arch glue file |
 
 ## Red flags — you are skimming, stop
 
@@ -129,3 +135,7 @@ same case: gate it before it opens, however small, test-only or comment-only it 
   to catch.
 - An offset/SRD/pointer-rebase or instruction-semantics diff graded PASS without citing the verified ISA manual section.
 - An exact-rewrite or addressing knob admitted to tuning axes without on-silicon bit-equality AND NaN-poisoned-tail GPU proof.
+- A default-off knob re-pinned stored `spec_hash`/`config_key`/`tuning_id` tests (`_PRE_LSE_PIN` etc.) instead of omitting the `False` field from defaults and `cache_key().items()`.
+- A diff touching `library/dispatch/attention/axes.py` or `library/dispatch/grouped_convolution_instances/*` graded PASS without `hipdnn_ingestor_generator_pytest`.
+- A diff with new `zext(..., I64)` calls graded PASS in §H without mechanically grepping `zext(..., I64)` wrapping `mul`/`add` and checking for a CPU IR width regression test.
+- An arch-specific knob refusal enforced only in dispatch (missing direct builder / `*_unsupported_reason` preflight) or a widened C/C++ struct whose consumers were not grepped across all arch glue files (`gfx942` and `gfx950`).
