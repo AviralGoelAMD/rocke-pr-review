@@ -94,6 +94,8 @@ failed review, not a clean one.**
 - **Default-off cache-identity stability** (§D★): NEVER re-pin stored `spec_hash`/`config_key`/`tuning_id` tests (`_PRE_LSE_PIN` etc.) for a default-off knob — omit the field from defaults and `cache_key().items()` when `False`.
 - **hipDNN generator gate** (§G★): any diff touching `library/dispatch/attention/axes.py` (production stacks) or `library/dispatch/grouped_convolution_instances/*` MUST run and pass `hipdnn_ingestor_generator_pytest`.
 - **Mechanical §H widening check** (§H★): mechanically grep every `zext(..., I64)` wrapping `mul`/`add` in new/touched code and require a CPU IR width regression test; do not rely on narrative review alone.
+- **Single-source geometry + CPU offset parity** (§C★): an opt-in addressing path MUST derive row/column/tile offsets from the same geometry helpers as the default path (never hand-restate layout formulas) and include a CPU test proving flag-on byte offsets equal knob-off byte offsets across tile geometries.
+- **Code-object proof for new production sweep axes** (§G★): any PR adding an axis to a production tuning sweep MUST include `llvm-readelf --notes` (`.vgpr_count`, `.private_segment_fixed_size`) comparing knob-off vs knob-on on representative tiles in the PR description, alongside the passing on-silicon numeric suite.
 
 ## Review-response diffs get the same gate
 
@@ -121,6 +123,8 @@ same case: gate it before it opens, however small, test-only or comment-only it 
 | Skipping `hipdnn_ingestor_generator_pytest` on `axes.py` or `grouped_convolution_instances/*` edits | Run `hipdnn_ingestor_generator_pytest` whenever touching either path |
 | Checking i32→i64 index overflow by narrative review alone | Mechanically grep every `zext(..., I64)` wrapping `mul`/`add` and require a CPU IR width regression test |
 | Checking arch knob refusals only in dispatch, or only in the target arch's glue file | Enforce in spec/builder AND `*_unsupported_reason` preflight, and grep all C/C++ consumers of widened structs across every arch glue file |
+| Hand-restating layout formulas in an opt-in addressing path without checking offset parity | Derive row/column/tile offsets from the default path's geometry helpers and add a CPU flag-on vs knob-off byte-offset parity test across tile geometries |
+| Expanding a production tuning sweep without code-object notes in the PR description | Include `llvm-readelf --notes` (`.vgpr_count`, `.private_segment_fixed_size`) knob-off vs knob-on on representative tiles alongside the passing on-silicon numeric suite |
 
 ## Red flags — you are skimming, stop
 
@@ -139,3 +143,5 @@ same case: gate it before it opens, however small, test-only or comment-only it 
 - A diff touching `library/dispatch/attention/axes.py` or `library/dispatch/grouped_convolution_instances/*` graded PASS without `hipdnn_ingestor_generator_pytest`.
 - A diff with new `zext(..., I64)` calls graded PASS in §H without mechanically grepping `zext(..., I64)` wrapping `mul`/`add` and checking for a CPU IR width regression test.
 - An arch-specific knob refusal enforced only in dispatch (missing direct builder / `*_unsupported_reason` preflight) or a widened C/C++ struct whose consumers were not grepped across all arch glue files (`gfx942` and `gfx950`).
+- An opt-in addressing path hand-restates layout formulas instead of reusing the default path's geometry helpers, or lacks a CPU test proving flag-on byte offsets equal knob-off byte offsets across tile geometries.
+- A PR adding an axis to a production tuning sweep graded PASS without `llvm-readelf --notes` (`.vgpr_count`, `.private_segment_fixed_size`) comparing knob-off vs knob-on on representative tiles in the PR description alongside the passing on-silicon numeric suite.
