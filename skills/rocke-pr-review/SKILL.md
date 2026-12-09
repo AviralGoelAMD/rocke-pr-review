@@ -96,6 +96,7 @@ failed review, not a clean one.**
 - **Mechanical §H widening check** (§H★): mechanically grep every `zext(..., I64)` wrapping `mul`/`add` in new/touched code and require a CPU IR width regression test; do not rely on narrative review alone.
 - **Single-source geometry + CPU offset parity** (§C★): an opt-in addressing path MUST derive row/column/tile offsets from the same geometry helpers as the default path (never hand-restate layout formulas) and include a CPU test proving flag-on byte offsets equal knob-off byte offsets across tile geometries.
 - **Code-object proof for new production sweep axes** (§G★): any PR adding an axis to a production tuning sweep MUST include `llvm-readelf --notes` (`.vgpr_count`, `.private_segment_fixed_size`) comparing knob-off vs knob-on on representative tiles in the PR description, alongside the passing on-silicon numeric suite.
+- **Prefetch headroom in 32-bit byte-limit preflights** (§H★): when a preflight checks `extent_bytes < 2^31` for 32-bit `i32` byte offsets (`soff_bytes` / `voffset`), require the one-tile-ahead prefetch headroom (`+ 2 * BN * row_bytes`) in BOTH Python and C++ preflights with a boundary test just below `2 GiB`.
 
 ## Review-response diffs get the same gate
 
@@ -125,6 +126,7 @@ same case: gate it before it opens, however small, test-only or comment-only it 
 | Checking arch knob refusals only in dispatch, or only in the target arch's glue file | Enforce in spec/builder AND `*_unsupported_reason` preflight, and grep all C/C++ consumers of widened structs across every arch glue file |
 | Hand-restating layout formulas in an opt-in addressing path without checking offset parity | Derive row/column/tile offsets from the default path's geometry helpers and add a CPU flag-on vs knob-off byte-offset parity test across tile geometries |
 | Expanding a production tuning sweep without code-object notes in the PR description | Include `llvm-readelf --notes` (`.vgpr_count`, `.private_segment_fixed_size`) knob-off vs knob-on on representative tiles alongside the passing on-silicon numeric suite |
+| Checking `extent_bytes < 2^31` for `i32` byte offsets without prefetch headroom | Include `+ 2 * BN * row_bytes` one-tile-ahead prefetch headroom in BOTH Python and C++ preflights with a boundary test just below `2 GiB` |
 
 ## Red flags — you are skimming, stop
 
@@ -145,3 +147,4 @@ same case: gate it before it opens, however small, test-only or comment-only it 
 - An arch-specific knob refusal enforced only in dispatch (missing direct builder / `*_unsupported_reason` preflight) or a widened C/C++ struct whose consumers were not grepped across all arch glue files (`gfx942` and `gfx950`).
 - An opt-in addressing path hand-restates layout formulas instead of reusing the default path's geometry helpers, or lacks a CPU test proving flag-on byte offsets equal knob-off byte offsets across tile geometries.
 - A PR adding an axis to a production tuning sweep graded PASS without `llvm-readelf --notes` (`.vgpr_count`, `.private_segment_fixed_size`) comparing knob-off vs knob-on on representative tiles in the PR description alongside the passing on-silicon numeric suite.
+- A 32-bit byte-limit preflight (`extent_bytes < 2^31` for `soff_bytes` / `voffset`) omits one-tile-ahead prefetch headroom (`+ 2 * BN * row_bytes`) in Python or C++, or lacks a boundary test just below `2 GiB`.
